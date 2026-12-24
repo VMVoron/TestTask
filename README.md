@@ -15,6 +15,7 @@
 |---|---|
 | **Историческая поставка v1** | Встроенный каталог, дневная догрузка, история и CSV/ZIP. На Python 3.12.10 прошли 30 проверок без PostgreSQL и 46 тестов в полном прогоне с PostgreSQL 16.2. В Edge проверены исходники и Windows-сборка v1. |
 | **Исходники v2** | Ручной ввод SQL, загрузка `.sql`, каталог установки, «Взять за основу» и порядок видимых колонок. См. отдельные результаты приёмки v2 в [журнале](ai_process.md). |
+| **Демо с ручным вводом** | `dist\HubAnalyticsDemo.exe` пересобран: в Edge проверены предпросмотр обоих способов и ручной набор без JSON. Полная регистрация и запуск отчёта проверены на отдельной PostgreSQL 16.2 со свежей onedir-сборкой; полный `pytest -ra` дал 98 успешных тестов. Резервный EXE по штатному пути не удалось заменить из-за блокировки запущенным процессом. |
 | **Не проверено** | Отдельная Windows без установленного Python, независимая проверка кандидаткой и доступ к опубликованному репозиторию. Полная независимая сверка выдачи всех девяти SELECT и отдельные нагрузочные сценарии старых планов не входят в подтверждённый объём этой приёмки. |
 
 Историческая Windows-поставка собрана 24 декабря 2026 г.: `dist\submission\HubAnalytics` целиком. SHA-256 файла `HubAnalytics.exe`: `250CBF77F571C922123805BD5C7F10E25F7F7EA55900F727E9879C290E73654D`. Это контрольная сумма EXE, не всего каталога. Она не включает функции v2 и работает только со схемой кэша v1. `dist\v3` относится к более ранней проверке.
@@ -56,10 +57,10 @@ New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
 .\.venv312\Scripts\python.exe -m PyInstaller HubAnalyticsDemo.spec
 ```
 
-Запасной способ: `.\start-demo.ps1` из корня проекта в PowerShell 7. Скрипт использует защищённый файл `.demo\docker-credentials.xml` (он исключён из Git) и прежнюю сборку `dist\ui-theme-check\HubAnalytics\HubAnalytics.exe`. Если прежней сборки нет:
+Запасной способ: `.\start-demo.ps1` из корня проекта в PowerShell 7. Скрипт использует защищённый файл `.demo\docker-credentials.xml` (он исключён из Git) и сборку `dist\ui-theme-check\HubAnalytics\HubAnalytics.exe`. Если её нет или она показывает старый интерфейс, сначала остановите запущенный резервный клиент через **Ctrl+C** в его консоли (закрыть вкладку недостаточно), затем пересоберите:
 
 ```powershell
-.\.venv312\Scripts\python.exe -m PyInstaller --distpath dist/ui-theme-check HubAnalytics.spec
+.\.venv312\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/ui-theme-check HubAnalytics.spec
 ```
 
 ### Ручная настройка PostgreSQL
