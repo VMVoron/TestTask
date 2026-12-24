@@ -17,7 +17,7 @@ def preserve_drafts():
     keys = ('hub_ids', 'hub_search', 'hub_region', 'hub_show_all', 'period_mode',
             'period_range', 'period_day', 'period_year', 'period_month', 'period_quarter')
     columns = tuple(key for key in st.session_state if key.startswith(COLUMN_KEY))
-    for key in (*keys, *(f'cache_{key}' for key in keys), 'package', 'query_ids', *columns):
+    for key in (*keys, *(f'cache_{key}' for key in keys), 'report_template', 'query_ids', *columns):
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
 

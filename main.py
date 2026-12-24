@@ -34,10 +34,11 @@ def templates_page():
 
 
 def cache_page():
-    cache.page(storage)
+    cache.page(storage, lambda: st.switch_page(report_route))
 
 
-page = st.navigation([st.Page(reports_page, title='Отчёты'),
+report_route = st.Page(reports_page, title='Отчёты')
+page = st.navigation([report_route,
                       st.Page(templates_page, title='SQL-шаблоны'),
                       st.Page(cache_page, title='Кэш')])
 try:

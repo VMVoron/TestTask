@@ -58,6 +58,7 @@ def test_real_reports_ui_preserves_draft_on_navigation_and_cache_failure(monkeyp
 
             patch.setattr(Store, 'catalog', catalog)
             at = AppTest.from_file(str(MAIN), default_timeout=10).run()
+            at.selectbox(key='report_template').set_value(('package', 'Дневные показатели')).run()
             at.multiselect(key='hub_ids').set_value([1]).run()
             days = (date(2024, 1, 1), date(2024, 1, 3))
             at.date_input(key='period_range').set_value(days).run()
@@ -75,5 +76,11 @@ def test_real_reports_ui_preserves_draft_on_navigation_and_cache_failure(monkeyp
             assert at.multiselect(key='hub_ids').value == [1]
             assert at.date_input(key='period_range').value == days
             assert not at.exception and len(at.dataframe) == 6
+            rid = at.session_state['opened']
+            navigate(at, 'cache_page')
+            assert not at.dataframe
+            at.selectbox(key='history_pick').set_value(rid).run()
+            assert not at.exception and len(at.dataframe) == 6
+            assert len(at.get('download_button')) == 7
     finally:
         store.clear()

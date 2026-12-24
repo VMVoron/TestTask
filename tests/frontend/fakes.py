@@ -5,6 +5,8 @@ from datetime import date
 
 import pandas as pd
 
+from analytics_app.sql_import import parse_import
+
 INSTANCES: list = []
 
 LO = date(2024, 1, 1)
@@ -49,6 +51,7 @@ class FakeStore:
         self.synced = False
         self._runs = {}
         self.imports = {}
+        self.register_calls = []
         self._next = 1
 
     def catalog(self, sync=False):
@@ -61,6 +64,13 @@ class FakeStore:
 
     def imported_templates(self):
         return dict(self.imports)
+
+    def register_import(self, data, filename):
+        query = parse_import(data, filename)
+        self.register_calls.append((data, filename))
+        qid = f'imported_{len(self.register_calls):032x}'
+        self.imports[qid] = query
+        return qid
 
     def run(self, template_ids, ids, start, end, *, columns=None):
         self.run_calls.append((list(template_ids), list(ids), start, end))

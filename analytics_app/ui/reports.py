@@ -1,6 +1,5 @@
-"""Reports page: history, opened snapshots, and the draft report form."""
+"""Report setup and shared rendering of saved results."""
 
-import hashlib
 from datetime import date, timedelta
 from functools import partial
 
@@ -8,9 +7,12 @@ import streamlit as st
 
 from analytics_app.ui.common import COLUMN_KEY, RESULT_SOURCES, cache_catalog, hub_picker, period_picker
 
+CUSTOM_TEMPLATE = ('custom', '')
+
 
 def page(store_fn, catalog_fn, packages):
     st.title('Отчёты')
+    st.caption('Выберите шаблон, настройте выгрузку и запустите расчёт. Сохранённые запуски доступны в разделе «Кэш».')
     store = store_fn()
     available = cache_catalog(store)
     if not (available and available[0]) and st.button('Синхронизировать справочник и границы',
@@ -22,72 +24,17 @@ def page(store_fn, catalog_fn, packages):
         else:
             st.success('Справочник обновлён.')
             st.rerun()
-    if available is not None:
-        _history(store)
-    else:
-        st.subheader('Недавние отчёты')
-        st.caption('Действия истории и скачивание недоступны, пока кэш не восстановится.')
+    _draft(store, catalog_fn, packages, available)
     opened = st.session_state.get('opened')
     if available is not None and opened is not None:
+        st.divider()
         try:
-            _show_run(store, opened)
+            show_run(store, opened)
         except ValueError as exc:
             st.error(str(exc))
-    st.divider()
-    st.subheader('Новый отчёт')
-    _draft(store, catalog_fn, packages, available)
 
 
-def _history(store):
-    st.subheader('Недавние отчёты')
-    try:
-        recent = store.recent()
-    except ValueError as exc:
-        st.error(str(exc))
-        return
-    if not recent:
-        st.caption('Здесь появятся последние 20 успешных и частично успешных запусков.')
-        return
-    labels = {i: f"№ {i} · {r.get('time', '')} · {r.get('start', '')} по {r.get('end', '')}"
-              for i, r in recent.items()}
-    if st.session_state.get('history_pick') not in labels:
-        st.session_state['history_pick'] = next(iter(labels))
-    rid = st.selectbox('Запуск', labels, format_func=labels.get, key='history_pick')
-    left, middle, basis, right = st.columns(4)
-    if left.button('Открыть'):
-        st.session_state['opened'] = rid
-    if middle.button('Выполнить заново'):
-        try:
-            st.session_state['opened'] = store.rerun(rid)
-        except ValueError as exc:
-            st.error(str(exc))
-        else:
-            st.rerun()
-    if basis.button('Взять за основу'):
-        _use_as_basis(recent[rid])
-        st.success(f'Параметры запуска № {rid} скопированы в черновик.')
-    if right.button('Удалить запись'):
-        st.session_state['confirm_delete'] = rid
-    pending = st.session_state.get('confirm_delete')
-    if pending in recent:
-        st.warning(f'Удалить запись № {pending} без возможности восстановления?')
-        confirm, cancel = st.columns(2)
-        if confirm.button('Подтвердить удаление', key='confirm_delete_yes'):
-            try:
-                store.remove(pending)
-            except ValueError as exc:
-                st.error(str(exc))
-            else:
-                if st.session_state.get('opened') == pending:
-                    st.session_state['opened'] = None
-                st.session_state['confirm_delete'] = None
-                st.rerun()
-        if cancel.button('Отмена', key='confirm_delete_no'):
-            st.session_state['confirm_delete'] = None
-            st.rerun()
-
-
-def _use_as_basis(run):
+def use_as_basis(run):
     try:
         items = run['items']
         queries = [item['id'] for item in items]
@@ -96,7 +43,8 @@ def _use_as_basis(run):
         days = tuple(date.fromisoformat(run[key]) for key in ('start', 'end'))
     except (KeyError, TypeError, ValueError):
         raise ValueError('Не удалось прочитать параметры запуска.') from None
-    st.session_state.update(query_ids=queries, hub_ids=hubs, period_mode='Диапазон', period_range=days,
+    st.session_state.update(report_template=CUSTOM_TEMPLATE, query_ids=queries, hub_ids=hubs,
+                            period_mode='Диапазон', period_range=days,
                             hub_search='', hub_region='Все', hub_show_all=False)
     for key in tuple(st.session_state):
         if key.startswith(COLUMN_KEY):
@@ -104,7 +52,7 @@ def _use_as_basis(run):
     st.session_state.update(columns)
 
 
-def _show_run(store, run_id):
+def show_run(store, run_id):
     run = store.open(run_id)
     st.subheader(f'Запуск № {run_id}')
     st.caption(f"Параметры снимка: {run['start']} по {run['end']} · "
@@ -136,13 +84,13 @@ def _show_run(store, run_id):
             st.caption(f'Показан предпросмотр: {len(table)} из {total} строк. Полный объём — в CSV.')
         st.download_button('Скачать CSV', partial(_csv, store, run_id, index),
                            f'report_{run_id}_{index + 1}.csv', 'text/csv',
-                           key=f'csv_{run_id}_{index}')
+                           key=f'csv_{run_id}_{index}', on_click='ignore')
     if successful >= 2:
         if successful < len(items):
             st.caption(f'Частичный набор: в ZIP войдут {successful} успешных таблиц из {len(items)} запросов.')
         st.download_button('Скачать все CSV (ZIP)', partial(_zip, store, run_id),
                            f'report_{run_id}.zip', 'application/zip',
-                           key=f'zip_{run_id}')
+                           key=f'zip_{run_id}', on_click='ignore')
 
 
 def _csv(store, run_id, index):
@@ -153,10 +101,6 @@ def _csv(store, run_id, index):
 def _zip(store, run_id):
     from analytics_app.export import zip_bytes
     return zip_bytes(store, run_id)
-
-
-def _package_changed(packages):
-    st.session_state['query_ids'] = list(packages[st.session_state['package']])
 
 
 def _reset_filters(lo, hi):
@@ -170,27 +114,7 @@ def _reset_filters(lo, hi):
         st.session_state['period_day'] = hi
 
 
-def _apply_import(upload):
-    data = upload.getvalue()
-    digest = hashlib.sha256(data).hexdigest()
-    if st.session_state.get('imported_selection') == digest:
-        return
-    st.session_state['imported_selection'] = digest
-    if len(data) > 65536:
-        st.error('Файл превышает 64 КиБ.')
-        return
-    from analytics_app.queries import parse_selection
-    try:
-        ids = parse_selection(data)
-    except ValueError as exc:
-        st.error(str(exc))
-        return
-    st.session_state['query_ids'] = list(ids)
-    st.success(f'Импортировано запросов: {len(ids)}. Порядок сохранён.')
-
-
 def _draft(store, catalog_fn, packages, available):
-    st.caption('Выберите запросы, хабы и период; вычисление запускается только кнопкой «Выполнить».')
     try:
         builtins = catalog_fn()
     except ValueError as exc:
@@ -208,34 +132,49 @@ def _draft(store, catalog_fn, packages, available):
                     st.warning(f'{qid}: {query}')
                 else:
                     catalog[qid] = query
-    titles = list(packages)
-    if titles and st.session_state.get('package') not in titles:
-        st.session_state['package'] = titles[0]
-    st.selectbox('Пакет', titles, key='package', on_change=_package_changed, args=(packages,))
-    upload = st.file_uploader('Импорт набора шаблонов (JSON)', type=['json'], key='selection_upload')
-    if upload is not None:
-        _apply_import(upload)
-    st.session_state.setdefault('query_ids', list(packages[titles[0]]) if titles else [])
-    saved = st.session_state['query_ids']
-    options = list(dict.fromkeys([*catalog, *saved]))
-
     def label(qid):
         if qid not in catalog:
             return f'Недоступен: {qid}'
         origin = 'Встроенный' if qid in builtins else 'Импортированный'
         return f'{catalog[qid].name} ({qid}) · {origin}'
 
-    query_ids = st.multiselect('Запросы', options, key='query_ids', format_func=label)
+    st.subheader('1. Шаблон')
+    labels = {('query', qid): label(qid) for qid in catalog}
+    labels.update({('package', title): f'Пакет: {title}' for title in packages})
+    labels[CUSTOM_TEMPLATE] = 'Свой набор шаблонов'
+    saved_template = st.session_state.get('report_template')
+    if saved_template is not None and saved_template not in labels:
+        labels[saved_template] = f'Недоступен: {saved_template[1]}'
+    template = st.selectbox('Шаблон отчёта', list(labels), index=None, key='report_template',
+                            format_func=labels.__getitem__, placeholder='Выберите шаблон или пакет')
+    if template is None:
+        st.button('Выполнить', type='primary', disabled=True)
+        return
+    kind, selection = template
+    if kind == 'custom':
+        saved = st.session_state.get('query_ids') or []
+        options = list(dict.fromkeys([*catalog, *saved]))
+        query_ids = st.multiselect('Шаблоны в наборе', options, key='query_ids', format_func=label)
+    elif kind == 'package':
+        query_ids = list(packages.get(selection, ()))
+    else:
+        query_ids = [selection]
+    if not query_ids:
+        st.info('Выберите хотя бы один доступный шаблон.')
+        st.button('Выполнить', type='primary', disabled=True)
+        return
+
     unavailable = [qid for qid in query_ids if qid not in catalog]
     if unavailable:
-        st.warning('Недоступные или архивные шаблоны: ' + ', '.join(unavailable) + '. Уберите их из выбора.')
+        st.warning('Недоступные или архивные шаблоны: ' + ', '.join(unavailable) + '. Измените выбор.')
     with st.expander('Посмотреть SQL'):
-        for qid in st.session_state.get('query_ids') or []:
+        for qid in query_ids:
             query = catalog.get(qid)
             if query is not None:
                 st.code(query.formatted, language='sql')
     columns, invalid_columns = {}, False
-    with st.expander('Видимые колонки'):
+    with st.container(border=True):
+        st.subheader('2. Поля выгрузки')
         st.caption('Порядок выбора сохраняется в предпросмотре, CSV и ZIP. Расчёт не меняется.')
         for qid in query_ids:
             if qid not in catalog:
@@ -252,14 +191,19 @@ def _draft(store, catalog_fn, packages, available):
                 invalid_columns = True
                 st.warning(f'{catalog[qid].name}: укажите хотя бы одну колонку и уберите несовместимые.')
             columns[qid] = picked
-    if available is None:
-        lo = hi = days = None
-        ids = []
-        st.info('Выбор хабов и дат станет доступен после восстановления кэша. Черновик сохранён в этой вкладке.')
-    else:
-        hubs, lo, hi = available
-        ids = hub_picker(hubs)
-        days = period_picker(lo, hi)
+    with st.container(border=True):
+        st.subheader('3. Фильтры')
+        if available is None:
+            lo = hi = days = None
+            ids = []
+            st.info('Выбор хабов и дат станет доступен после восстановления кэша. Черновик сохранён в этой вкладке.')
+        else:
+            hubs, lo, hi = available
+            left, right = st.columns(2)
+            with left:
+                ids = hub_picker(hubs)
+            with right:
+                days = period_picker(lo, hi)
     missing_hubs = available is not None and not set(ids) <= {hub[0] for hub in available[0]}
     invalid = days is None or missing_hubs or unavailable or invalid_columns
     run, reset = st.columns(2)
